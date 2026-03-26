@@ -14,66 +14,75 @@
 
   <div class="max-w-4xl mx-auto">
     <div class="flex justify-between items-center mb-8">
-      <h1 class="text-4xl font-bold">📦 My Database</h1>
-      <button onclick="loadFiles()" class="bg-white text-black px-6 py-2 rounded-xl font-medium">🔄 Refresh</button>
+      <h1 class="text-4xl font-bold flex items-center gap-3">📦 My Database</h1>
+      <button onclick="loadFiles()" class="bg-white text-black px-6 py-2 rounded-xl font-medium hover:bg-gray-200">🔄 Refresh</button>
     </div>
 
-    <!-- Upload -->
+    <!-- Upload Section -->
     <div class="bg-gray-900 rounded-3xl p-8 mb-10 border border-gray-700">
-      <h2 class="text-2xl mb-4">📤 Upload New File</h2>
+      <h2 class="text-2xl mb-4 font-semibold">📤 Upload New File</h2>
       <div class="flex gap-4">
-        <input type="file" id="fileInput" class="flex-1 bg-gray-800 p-3 rounded-2xl">
-        <button onclick="uploadFile()" class="bg-green-600 hover:bg-green-500 px-8 py-3 rounded-2xl font-medium">
+        <input type="file" id="fileInput" class="flex-1 bg-gray-800 p-4 rounded-2xl text-white">
+        <button onclick="uploadFile()" 
+                class="bg-green-600 hover:bg-green-500 px-8 py-4 rounded-2xl font-medium whitespace-nowrap">
           Upload to GitHub
         </button>
       </div>
       <p id="uploadStatus" class="mt-4 text-sm font-medium"></p>
     </div>
 
-    <!-- Files -->
-    <h2 class="text-2xl mb-4">📋 Available Files</h2>
+    <!-- Files List -->
+    <h2 class="text-2xl mb-4 font-semibold">📋 Available Files</h2>
     <div id="filesList" class="bg-gray-900 rounded-3xl p-6 border border-gray-700 min-h-[200px]">
-      Loading...
+      Loading files...
     </div>
   </div>
 
   <script>
     const OWNER = "nstjodhpur1-jpg";
     const REPO = "database";
-    const TOKEN = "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";
+    let currentToken = "";
+
+    async function getToken() {
+      if (currentToken) return currentToken;
+      const token = prompt("Enter your GitHub Personal Access Token (ghp_...):", "");
+      if (token) {
+        currentToken = token.trim();
+        return currentToken;
+      }
+      alert("Token bina upload nahi ho sakta!");
+      return null;
+    }
 
     async function loadFiles() {
       const div = document.getElementById("filesList");
       div.innerHTML = "Loading files...";
 
       try {
-        const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents`, {
-          headers: { "Authorization": `token ${TOKEN}` }
-        });
+        const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents`);
+        // No token for loading (public repo ke liye)
 
-        if (!res.ok) {
-          throw new Error("Failed to load - " + res.status);
-        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const files = await res.json();
         let html = "";
 
         files.forEach(file => {
           if (file.type !== "file") return;
-          const downloadUrl = `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/${encodeURIComponent(file.name)}`;
+          const url = `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/${encodeURIComponent(file.name)}`;
           html += `
             <div class="flex justify-between items-center bg-gray-800 p-4 rounded-2xl mb-3">
               <div>
                 <p class="font-medium">${file.name}</p>
                 <p class="text-xs text-gray-400">${(file.size/1024).toFixed(1)} KB</p>
               </div>
-              <a href="${downloadUrl}" download class="bg-white text-black px-5 py-2 rounded-xl text-sm">Download</a>
+              <a href="${url}" download class="bg-white text-black px-5 py-2 rounded-xl text-sm hover:bg-gray-200">Download</a>
             </div>`;
         });
 
-        div.innerHTML = html || "<p class='text-gray-400'>Abhi koi file nahi hai</p>";
-      } catch (err) {
-        div.innerHTML = `<p class="text-red-500">❌ Files load nahi ho paaye<br><small>${err.message}</small></p>`;
+        div.innerHTML = html || "<p class='text-gray-400 text-center py-8'>Abhi koi file nahi hai</p>";
+      } catch (e) {
+        div.innerHTML = `<p class="text-red-500">❌ Files load nahi ho paaye (Error ${e.message})</p>`;
       }
     }
 
@@ -82,24 +91,27 @@
       const status = document.getElementById("uploadStatus");
 
       if (!fileInput.files[0]) {
-        status.innerHTML = `<span class="text-red-500">❌ Pehle file select karo</span>`;
+        status.innerHTML = `<span class="text-red-500">❌ Pehle file choose karo</span>`;
         return;
       }
+
+      const token = await getToken();
+      if (!token) return;
 
       const file = fileInput.files[0];
       status.innerHTML = `Uploading ${file.name}...`;
 
       try {
-        const base64 = await new Promise((resolve) => {
+        const base64 = await new Promise(resolve => {
           const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onload = () => resolve(reader.result.split(',')[1]);
           reader.readAsDataURL(file);
         });
 
         const res = await fetch(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${encodeURIComponent(file.name)}`, {
           method: "PUT",
           headers: {
-            "Authorization": `token ${TOKEN}`,
+            "Authorization": `token ${token}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
@@ -109,20 +121,19 @@
         });
 
         if (res.ok) {
-          status.innerHTML = `✅ <b>${file.name}</b> upload successful!`;
+          status.innerHTML = `✅ <b>${file.name}</b> successfully uploaded!`;
           fileInput.value = "";
           setTimeout(loadFiles, 1500);
         } else {
-          const errText = await res.text();
-          throw new Error(errText);
+          const err = await res.text();
+          throw new Error(err);
         }
-      } catch (err) {
-        console.error(err);
-        status.innerHTML = `<span class="text-red-500">❌ Upload failed<br><small>Token ya permission check karo</small></span>`;
+      } catch (e) {
+        console.error(e);
+        status.innerHTML = `<span class="text-red-500">❌ Upload failed<br>Token sahi hai? Permission check karo.</span>`;
       }
     }
 
-    // Auto load files on page open
     window.onload = loadFiles;
   </script>
 </body>
